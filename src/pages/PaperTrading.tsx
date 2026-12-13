@@ -253,14 +253,21 @@ export const PaperTradingPage: React.FC = () => {
           {/* Feedback */}
           {orderResult && (
             <div className={`mt-4 p-3 rounded-lg text-xs font-mono ${
-              orderResult.status === 'EXECUTED' 
+              orderResult.status === 'EXECUTED'
                 ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-400'
+                : orderResult.status === 'ERROR'
+                ? 'bg-red-500/10 border border-red-500/30 text-red-300'
                 : 'bg-amber-500/10 border border-amber-500/20 text-amber-400'
             }`}>
               <div className="font-bold flex items-center gap-1.5">
                 {orderResult.status === 'EXECUTED' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
                 <span>{orderResult.status}</span>
               </div>
+              {orderResult.detail && (
+                <div className="mt-1 text-[11px] text-red-200 break-words">
+                  {orderResult.detail}
+                </div>
+              )}
               {orderResult.reasons && (
                 <div className="mt-1 text-[11px] text-gray-300">
                   {orderResult.reasons.join(', ')}
