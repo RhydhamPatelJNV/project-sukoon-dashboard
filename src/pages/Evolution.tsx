@@ -84,19 +84,37 @@ export const EvolutionPage: React.FC = () => {
     }
   };
 
+  const classifyVerdict = (
+    rawStatus: any,
+    explicitBool?: boolean | null
+  ): 'PASS' | 'FAIL' | 'BLOCKED' | 'INCOMPLETE' | 'ERROR' | 'UNKNOWN' => {
+    const up = typeof rawStatus === 'string' ? rawStatus.trim().toUpperCase() : '';
+    if (up === 'PASS' || up === 'PASSED' || up === 'APPROVED' || up === 'COMPLETED') {
+      return explicitBool === false ? 'FAIL' : 'PASS';
+    }
+    if (up === 'FAIL' || up === 'FAILED' || up === 'REJECTED' || up === 'NEEDS_REVISION') return 'FAIL';
+    if (up.includes('BLOCK')) return 'BLOCKED';
+    if (up.includes('INCOMPLETE') || up.includes('INSUFFICIENT') || up.includes('UNAVAILABLE')) return 'INCOMPLETE';
+    if (up.includes('ERROR')) return 'ERROR';
+    if (explicitBool === true) return 'PASS';
+    if (explicitBool === false) return 'FAIL';
+    return 'UNKNOWN';
+  };
+
   const handleSaigAudit = async (strategyId: string) => {
     setBusyStrategyId(strategyId);
     setActionFeedback(null);
     try {
       const res = await api.auditStrategySaig(strategyId);
       setSaigResults((prev) => ({ ...prev, [strategyId]: res }));
+      const verdict = classifyVerdict(res?.verdict || res?.status, res?.passed);
       setActionFeedback({
-        ok: Boolean(res?.passed ?? res?.verdict === 'PASS'),
-        text: `SAIG audit completed for ${strategyId}: ${res?.verdict || res?.status || 'RECORDED'}.`,
+        ok: verdict === 'PASS',
+        text: `SAIG audit for ${strategyId}: ${verdict}${res?.verdict ? ` (${res.verdict})` : ''}.`,
       });
       await loadEvolution();
     } catch (err: any) {
-      setActionFeedback({ ok: false, text: `SAIG audit failed for ${strategyId}: ${err?.message}` });
+      setActionFeedback({ ok: false, text: `SAIG audit ERROR for ${strategyId}: ${err?.message}` });
     } finally {
       setBusyStrategyId(null);
     }
@@ -108,13 +126,24 @@ export const EvolutionPage: React.FC = () => {
     try {
       const res = await api.reviewStrategy(strategyId);
       setReviewResults((prev) => ({ ...prev, [strategyId]: res }));
-      setActionFeedback({
-        ok: true,
-        text: `Independent specialist review recorded for ${strategyId}.`,
-      });
+      if (res?.blocked || res?.review_status === 'REVIEW_BLOCKED') {
+        setActionFeedback({
+          ok: false,
+          text: `Specialist review BLOCKED for ${strategyId}: ${res?.blocking_reason || res?.review_status || 'Blocked'}`,
+        });
+      } else {
+        const verdict = classifyVerdict(
+          res?.review_status || res?.verdict || res?.status,
+          res?.approved ?? (res?.saig_passed === true && !res?.blocked ? null : false)
+        );
+        setActionFeedback({
+          ok: verdict === 'PASS',
+          text: `Specialist review for ${strategyId}: ${verdict} (${res?.review_status || 'UNSPECIFIED'}${res?.is_mock_only ? ' • MOCK_ONLY' : ''}).`,
+        });
+      }
       await loadEvolution();
     } catch (err: any) {
-      setActionFeedback({ ok: false, text: `Review failed for ${strategyId}: ${err?.message}` });
+      setActionFeedback({ ok: false, text: `Specialist review ERROR for ${strategyId}: ${err?.message}` });
     } finally {
       setBusyStrategyId(null);
     }
@@ -125,13 +154,14 @@ export const EvolutionPage: React.FC = () => {
     setActionFeedback(null);
     try {
       const res = await api.qualifyStrategy(strategyId);
+      const verdict = classifyVerdict(res?.status || res?.verdict, res?.qualified);
       setActionFeedback({
-        ok: Boolean(res?.qualified),
-        text: `Qualification for ${strategyId}: ${res?.qualified ? 'PASSED' : 'FAILED'} — ${res?.summary || res?.reason || ''}`,
+        ok: verdict === 'PASS',
+        text: `Qualification for ${strategyId}: ${verdict} — ${res?.summary || res?.reason || ''}`,
       });
       await loadEvolution();
     } catch (err: any) {
-      setActionFeedback({ ok: false, text: `Qualification blocked for ${strategyId}: ${err?.message}` });
+      setActionFeedback({ ok: false, text: `Qualification ERROR/BLOCKED for ${strategyId}: ${err?.message}` });
     } finally {
       setBusyStrategyId(null);
     }
@@ -308,21 +338,30 @@ export const EvolutionPage: React.FC = () => {
                     </div>
                     <div>
                       SAIG Adversarial Audit:{' '}
-                      {saig ? (
-                        <span className="text-emerald-300">
-                          {saig.verdict || saig.status || 'COMPLETED'}
-                        </span>
-                      ) : (
+                      {saig ? (() => {
+                        const v = classifyVerdict(saig.verdict || saig.status, saig.passed);
+                        return (
+                          <span className={v === 'PASS' ? 'text-emerald-300' : 'text-rose-300'}>
+                            {v}{saig.verdict ? ` (${saig.verdict})` : ''}
+                          </span>
+                        );
+                      })() : (
                         <span className="text-gray-500">NOT RUN IN THIS SESSION (click Run SAIG Audit)</span>
                       )}
                     </div>
                     <div>
                       Specialist vs Critic Review:{' '}
-                      {review ? (
-                        <span className="text-blue-300">
-                          {review.verdict || review.status || 'RECORDED'}
-                        </span>
-                      ) : (
+                      {review ? (() => {
+                        const v = review.blocked || review.review_status === 'REVIEW_BLOCKED'
+                          ? 'BLOCKED'
+                          : classifyVerdict(review.review_status || review.verdict || review.status, review.approved);
+                        return (
+                          <span className={v === 'PASS' ? 'text-emerald-300' : 'text-amber-300'}>
+                            {v} ({review.review_status || 'UNSPECIFIED'})
+                            {review.blocking_reason ? ` — ${review.blocking_reason}` : ''}
+                          </span>
+                        );
+                      })() : (
                         <span className="text-gray-500">NOT RUN IN THIS SESSION (click Run Review)</span>
                       )}
                     </div>

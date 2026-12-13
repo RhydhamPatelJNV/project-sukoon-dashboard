@@ -38,24 +38,29 @@ export const SpecialistsPage: React.FC = () => {
     'G08', 'G09', 'G10', 'G11', 'G12', 'G13', 'G14', 'G15',
   ];
 
-  // Aligned with backend sukoon/cortex/catalog.py group responsibilities
+  // Aligned 1:1 with backend sukoon/cortex/catalog.py group responsibilities
   const groupDescriptions: Record<string, string> = {
-    G01: 'Data Ingestion & Feed Quality Monitors',
-    G02: 'Microstructure & Order Book Depth Specialists',
-    G03: 'Corporate Actions & SEC Filings Ingestion',
-    G04: 'Macroeconomic & Interest Rate Economists',
-    G05: 'Statistical Arbitrage & Feature Engineering',
-    G06: 'Sukoon Guardian Deterministic Pre-Trade Risk',
-    G07: 'Capital Allocation & Multi-Strategy Sizing',
-    G08: 'Autonomous Strategy Discovery & Hypothesis Mining',
-    G09: 'Deterministic Historical Replay & Backtesting',
-    G10: 'Statistical Validation & Overfitting Deflation Gates',
-    G11: 'Execution Router & Marketable Slippage Minimizers',
-    G12: 'Broker Reconciliation & Fill Integrity Auditors',
-    G13: 'Append-Only Ledger & Outbox Transaction Custodians',
-    G14: 'Safe Mode, Drawdown Interlocks & Circuit Breakers',
-    G15: 'Adversarial Debate, Overfitting Investigation & Independent Protection (SAIG)',
+    G01: 'Market data ingestion, provider connection/heartbeat & payload integrity',
+    G02: 'Trend, momentum persistence & directional structure',
+    G03: 'Return distribution, tail behaviour & volatility estimation',
+    G04: 'SEC EDGAR filings, accruals & fundamental accounting',
+    G05: 'News ingestion, publisher allowlist & event extraction',
+    G06: 'Volatility & market regime classification',
+    G07: 'Evidence normalization, reliability & independence scoring',
+    G08: 'Falsifiable hypothesis proposal & strategy specification',
+    G09: 'Point-in-time completeness & deterministic event-driven replay',
+    G10: 'Rolling train/validation/test evaluation & holdout protection',
+    G11: 'Paper adapter submission & expected-vs-observed fill comparison',
+    G12: 'Environment/account verification & quote/risk gatekeeping',
+    G13: 'Live authorization scope, Guardian-authorized order transmission, broker reconciliation, execution-quality measurement and recovery coordination',
+    G14: 'Outcome attribution, failure-cluster investigation, sandbox-only strategy evolution, experiment records, champion/challenger comparison, drift detection and rollback verification',
+    G15: 'Adversarial debate, overfitting investigation and independent protection',
   };
+
+  const groupRoleCounts = agents.reduce((acc, a) => {
+    acc[a.group_id] = (acc[a.group_id] || 0) + 1;
+    return acc;
+  }, {} as Record<string, number>);
 
   const loadAgents = useCallback(async (signal?: AbortSignal) => {
     if (agentsInFlightRef.current) return;
@@ -356,7 +361,9 @@ export const SpecialistsPage: React.FC = () => {
         >
           {groups.map((g) => (
             <option key={g} value={g}>
-              {g === 'ALL' ? 'All Groups (G01–G15)' : `${g}: ${groupDescriptions[g] || ''}`}
+              {g === 'ALL'
+                ? `All Groups (G01–G15 • ${agents.length} roles)`
+                : `${g} (${groupRoleCounts[g] ?? 0}): ${groupDescriptions[g] || ''}`}
             </option>
           ))}
         </select>

@@ -15,8 +15,8 @@ export const PaperTradingPage: React.FC = () => {
   const [orderHistory, setOrderHistory] = useState<OrderHistoryItem[]>([]);
   const [symbol, setSymbol] = useState<string>('SPY');
   const [action, setAction] = useState<'BUY' | 'SELL'>('BUY');
-  const [quantity, setQuantity] = useState<number>(5);
-  const [limitPrice, setLimitPrice] = useState<number>(592.5);
+  const [quantity, setQuantity] = useState<string>('5');
+  const [limitPrice, setLimitPrice] = useState<string>('');
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() => makeIdempotencyKey());
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [orderResult, setOrderResult] = useState<any>(null);
@@ -299,24 +299,29 @@ export const PaperTradingPage: React.FC = () => {
                   min="1"
                   step="1"
                   value={quantity}
-                  onChange={(e) => updateOrderInput(() => setQuantity(Number(e.target.value)))}
+                  onChange={(e) => updateOrderInput(() => setQuantity(e.target.value))}
                   className="w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-blue-500"
                   required
                 />
               </div>
 
               <div>
-                <label className="text-xs text-gray-400 block mb-1">Limit Price ($)</label>
+                <label className="text-xs text-gray-400 block mb-1">Limit Price ($ — Operator Required)</label>
                 <input
                   type="number"
                   min="0.01"
                   step="0.01"
+                  placeholder="Enter explicit limit price"
                   value={limitPrice}
-                  onChange={(e) => updateOrderInput(() => setLimitPrice(Number(e.target.value)))}
-                  className="w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-blue-500"
+                  onChange={(e) => updateOrderInput(() => setLimitPrice(e.target.value))}
+                  className="w-full bg-gray-900 border border-gray-800 rounded-lg px-3 py-2 text-xs font-mono text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
                   required
                 />
               </div>
+            </div>
+
+            <div className="text-[11px] font-mono text-amber-300/90 bg-amber-950/20 border border-amber-800/30 rounded-lg px-3 py-2">
+              Live Quote Lookup: UNAVAILABLE (backend does not expose a per-symbol quote endpoint; enter an explicit limit price). Backend still validates live NBBO freshness before broker submission.
             </div>
 
             <div className="text-[10px] font-mono text-gray-500">

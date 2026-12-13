@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
+const backendDir = path.resolve(rootDir, '..', 'project-sukoon-backend');
 
 function readAllSrcFiles(dir) {
   const results = [];
@@ -38,6 +40,7 @@ test('no fabricated or hardcoded telemetry constants remain in src/', () => {
     '18.5 GB',
     '1990332422',
     '14250',
+    '592.5',
     'UPHELD (REAL MONEY CANDIDATE)',
     'w-[9.2%]',
     'Parquet partitions + Postgres ledger',
@@ -45,6 +48,9 @@ test('no fabricated or hardcoded telemetry constants remain in src/', () => {
     'qwen3.8-27b',
     'Module Status',
     'Ready for telemetry integration with FastAPI backend',
+    'broker_connectivity',
+    'broker_account',
+    'broker_reconciliation',
   ];
   const files = readAllSrcFiles(srcDir);
   for (const { file, content } of files) {
@@ -58,36 +64,109 @@ test('no fabricated or hardcoded telemetry constants remain in src/', () => {
   }
 });
 
-test('every frontend API path matches a real FastAPI route in project-sukoon-backend', () => {
-  const backendMain = path.resolve(rootDir, '..', 'project-sukoon-backend', 'sukoon', 'api', 'main.py');
-  if (!fs.existsSync(backendMain)) {
-    return;
-  }
-  const backendSrc = fs.readFileSync(backendMain, 'utf8');
-  const routeRegex = /@app\.(?:get|post|put|delete|patch)\("([^"]+)"\)/g;
-  const backendRoutes = new Set();
-  let m;
-  while ((m = routeRegex.exec(backendSrc)) !== null) {
-    backendRoutes.add(m[1].replace(/\{[^}]+\}/g, ':param'));
-  }
+test('every frontend API endpoint and method matches actual FastAPI routes in project-sukoon-backend', () => {
+  const backendMain = path.join(backendDir, 'sukoon', 'api', 'main.py');
+  assert.ok(
+    fs.existsSync(backendMain),
+    `Backend repository required for contract validation was not found at ${backendMain}`
+  );
+
+  // Extract routes via Python AST from main.py (and any APIRouter files) without importing runtime singletons
+  const pyScript = `
+import ast, glob, json, os
+routes = []
+for path in glob.glob(os.path.join(${JSON.stringify(backendDir)}, "sukoon", "api", "*.py")):
+    tree = ast.parse(open(path, "r", encoding="utf-8").read(), filename=path)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for dec in node.decorator_list:
+                if isinstance(dec, ast.Call) and isinstance(dec.func, ast.Attribute):
+                    if dec.func.attr in ("get", "post", "put", "delete", "patch") and dec.args:
+                        arg0 = dec.args[0]
+                        if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
+                            routes.append({"method": dec.func.attr.upper(), "path": arg0.value})
+print(json.dumps(routes))
+`;
+  const rawRoutes = execFileSync('python', ['-c', pyScript], { encoding: 'utf8' });
+  const backendRoutes = JSON.parse(rawRoutes);
+  const routeSet = new Set(
+    backendRoutes.map((r) => `${r.method} ${r.path.replace(/\{[^}]+\}/g, ':param')}`)
+  );
 
   const clientSrc = fs.readFileSync(path.join(srcDir, 'api', 'client.ts'), 'utf8');
-  const clientPathRegex = /\$\{API_BASE\}(\/[^`'"\?]+)/g;
-  const checked = [];
-  while ((m = clientPathRegex.exec(clientSrc)) !== null) {
-    // Strip trailing conditional query interpolation like `${refresh ? ...}`
+  const callRegex = /fetchJson<[^>]+>\(\s*`\$\{API_BASE\}(\/[^`?]+)[^`]*`\s*(?:,\s*\{([^}]*)\})?/g;
+  let m;
+  let checkedCount = 0;
+  while ((m = callRegex.exec(clientSrc)) !== null) {
     const rawPath = m[1].replace(/\$\{[^}]*$/, '');
-    const normalized = `/api/v1${rawPath.replace(/\$\{[^}]+\}/g, ':param')}`;
-    checked.push(normalized);
+    const normalizedPath = `/api/v1${rawPath.replace(/\$\{[^}]+\}/g, ':param')}`;
+    const opts = m[2] || '';
+    const methodMatch = /method:\s*'(GET|POST|PUT|DELETE|PATCH)'/.exec(opts);
+    const method = methodMatch ? methodMatch[1] : 'GET';
+    checkedCount += 1;
     assert.ok(
-      backendRoutes.has(normalized),
-      `Frontend API path ${normalized} does not match any FastAPI route in main.py`
+      routeSet.has(`${method} ${normalizedPath}`),
+      `Frontend API call ${method} ${normalizedPath} does not match any FastAPI route in backend`
     );
   }
-  assert.ok(checked.length >= 25, `Expected >=25 API paths checked, got ${checked.length}`);
+  assert.ok(checkedCount >= 30, `Expected >=30 API calls checked, got ${checkedCount}`);
 });
 
-test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, and timeouts', async () => {
+test('LiveReadiness.tsx uses exact backend readiness check keys from execution_control.py', () => {
+  const execControlPath = path.join(backendDir, 'sukoon', 'ops', 'execution_control.py');
+  assert.ok(fs.existsSync(execControlPath), `Missing ${execControlPath}`);
+  const execSrc = fs.readFileSync(execControlPath, 'utf8');
+  const liveSrc = fs.readFileSync(path.join(srcDir, 'pages', 'LiveReadiness.tsx'), 'utf8');
+
+  const expectedKeys = [
+    'operator_auth',
+    'guardian_secret',
+    'storage_verification',
+    'durable_storage',
+    'ledger_recovery',
+    'startup_recovery',
+    'paper_account_identity',
+    'broker_connection',
+    'reconciliation',
+    'unknown_orders',
+    'market_calendar',
+    'telegram_outbox_persistence',
+    'telegram_delivery',
+    'guardian_kill_switch',
+    'safe_mode',
+    'system_pause',
+    'live_lock',
+  ];
+  for (const key of expectedKeys) {
+    assert.ok(execSrc.includes(`checks["${key}"]`), `Backend missing check key ${key}`);
+    assert.ok(liveSrc.includes(`'${key}'`), `LiveReadiness.tsx missing check key ${key}`);
+  }
+});
+
+test('Specialists.tsx covers all 15 groups G01-G15 from backend catalog.py', () => {
+  const catalogPath = path.join(backendDir, 'sukoon', 'cortex', 'catalog.py');
+  assert.ok(fs.existsSync(catalogPath), `Missing ${catalogPath}`);
+
+  const pyScript = `
+import json, sys
+sys.path.insert(0, ${JSON.stringify(backendDir)})
+from sukoon.cortex.catalog import list_all_specialists
+from collections import Counter
+c = Counter(s.group_id for s in list_all_specialists())
+print(json.dumps(dict(c)))
+`;
+  const counts = JSON.parse(execFileSync('python', ['-c', pyScript], { encoding: 'utf8' }));
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  assert.equal(total, 100);
+  assert.equal(Object.keys(counts).length, 15);
+
+  const specSrc = fs.readFileSync(path.join(srcDir, 'pages', 'Specialists.tsx'), 'utf8');
+  for (const gid of Object.keys(counts)) {
+    assert.ok(specSrc.includes(`${gid}:`), `Specialists.tsx missing group description for ${gid}`);
+  }
+});
+
+test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, timeouts, and paper orders', async () => {
   const out = await esbuild.build({
     entryPoints: [path.join(srcDir, 'api', 'client.ts')],
     bundle: true,
@@ -108,8 +187,8 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, an
   try {
     // 1. Login sets in-memory CSRF token and sends it on subsequent POST
     let capturedHeaders = null;
+    let capturedBody = null;
     globalThis.fetch = async (_url, init) => {
-      capturedHeaders = init?.headers;
       return new Response(JSON.stringify({ authenticated: true, auth_method: 'cookie', csrf_token: 'csrf-xyz' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
@@ -120,13 +199,25 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, an
 
     globalThis.fetch = async (_url, init) => {
       capturedHeaders = new Headers(init?.headers);
-      return new Response(JSON.stringify({ status: 'PAUSED' }), {
+      capturedBody = init?.body ? JSON.parse(init.body) : null;
+      return new Response(JSON.stringify({ status: 'ACCEPTED', order_id: 'ord-1' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
     };
-    await api.pauseSystem('test', 'op');
+    const orderRes = await api.submitPaperOrder({
+      strategy_id: 'manual_paper_desk',
+      strategy_version: '1.0.0',
+      symbol: 'SPY',
+      action: 'BUY',
+      quantity: 5,
+      limit_price: 500,
+      order_type: 'LIMIT',
+      idempotency_key: 'ui-idem-123',
+    });
+    assert.equal(orderRes.status, 'ACCEPTED');
     assert.equal(capturedHeaders.get('X-Sukoon-CSRF-Token'), 'csrf-xyz');
+    assert.equal(capturedBody.idempotency_key, 'ui-idem-123');
 
     // 2. HTTP 400, 403, 404, 409, 422, 429, 500, 502, 503 surface meaningful errors
     for (const codeStatus of [400, 403, 404, 409, 422, 429, 500, 502, 503]) {
@@ -173,6 +264,12 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, an
         headers: { 'content-type': 'application/json' },
       });
     await assert.rejects(() => api.getHealth(), /Invalid JSON/);
+
+    // 6. Network failure surfaces clean error
+    globalThis.fetch = async () => {
+      throw new TypeError('Failed to fetch');
+    };
+    await assert.rejects(() => api.getHealth(), /Failed to fetch/);
 
     clearInMemorySession();
   } finally {

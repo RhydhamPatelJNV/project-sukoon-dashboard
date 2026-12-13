@@ -96,6 +96,18 @@ export interface SystemReadiness {
   telegram_outbox?: Record<string, any>;
 }
 
+export interface DataQualityReport {
+  active_feed: string;
+  feed_caveat: string;
+  quotes_validated_today: number;
+  bars_validated_today: number;
+  quarantined_items_count: number;
+  average_latency_ms: number;
+  latest_quote_timestamp_utc?: string | null;
+  data_age_seconds?: number | null;
+  is_stale?: boolean | null;
+}
+
 export interface SpecialistRole {
   specialist_id?: string;
   role_id: string;
