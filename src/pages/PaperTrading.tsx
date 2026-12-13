@@ -13,17 +13,21 @@ export const PaperTradingPage: React.FC = () => {
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [orderResult, setOrderResult] = useState<any>(null);
   const [isResetting, setIsResetting] = useState<boolean>(false);
+  const [isReconciling, setIsReconciling] = useState<boolean>(false);
+  const [reconcileNote, setReconcileNote] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
+      setLoadError(null);
       const [port, hist] = await Promise.all([
         api.getPortfolio('paper'),
         api.getOrderHistory(50)
       ]);
       setPortfolio(port);
       setOrderHistory(hist);
-    } catch (e) {
-      console.error('Failed to load portfolio or order history:', e);
+    } catch (e: any) {
+      setLoadError(e?.message || 'Failed to load portfolio or order history');
     }
   };
 
@@ -94,6 +98,30 @@ export const PaperTradingPage: React.FC = () => {
             <span>Refresh</span>
           </button>
           <button
+            onClick={async () => {
+              setIsReconciling(true);
+              setReconcileNote(null);
+              try {
+                const res = await api.reconcilePortfolio();
+                setReconcileNote(
+                  res.is_synchronized
+                    ? 'Broker synchronized cleanly.'
+                    : `Mismatch detected: ${res.position_mismatches?.join(', ') || res.action_required}`
+                );
+                await loadData();
+              } catch (err: any) {
+                setReconcileNote(`Reconciliation error: ${err?.message || 'failed'}`);
+              } finally {
+                setIsReconciling(false);
+              }
+            }}
+            disabled={isReconciling}
+            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-blue-600/30 hover:bg-blue-600/50 text-blue-200 border border-blue-500/40 transition"
+          >
+            <CheckCircle2 className={`w-3.5 h-3.5 ${isReconciling ? 'animate-spin' : ''}`} />
+            <span>{isReconciling ? 'Reconciling...' : 'Reconcile Broker'}</span>
+          </button>
+          <button
             onClick={handleResetPortfolio}
             disabled={isResetting}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-800/40 transition"
@@ -104,6 +132,17 @@ export const PaperTradingPage: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs font-mono">
+          {loadError}
+        </div>
+      )}
+      {reconcileNote && (
+        <div className="p-3 rounded-xl bg-blue-500/10 border border-blue-500/30 text-blue-200 text-xs font-mono">
+          {reconcileNote}
+        </div>
+      )}
 
       {/* Account Balance Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

@@ -28,20 +28,27 @@ export const StrategyLabPage: React.FC = () => {
   const [isToggling, setIsToggling] = useState<boolean>(false);
   const [simultaneous, setSimultaneous] = useState<boolean>(true);
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadData = async () => {
     try {
-      const [strats, status] = await Promise.all([
+      setLoadError(null);
+      const [stratsRes, statusRes] = await Promise.allSettled([
         api.getEvolutionStrategies(),
         api.getAutonomousStatus()
       ]);
-      setStrategies(strats);
-      setAutoStatus(status);
-      if (status) {
-        setSimultaneous(status.simultaneous_enabled);
+      const errs: string[] = [];
+      if (stratsRes.status === 'fulfilled') setStrategies(stratsRes.value);
+      else errs.push(stratsRes.reason?.message || 'strategies failed');
+      if (statusRes.status === 'fulfilled') {
+        setAutoStatus(statusRes.value);
+        setSimultaneous(statusRes.value.simultaneous_enabled);
+      } else {
+        errs.push(statusRes.reason?.message || 'autonomous status failed');
       }
-    } catch (e) {
-      console.error('Failed to load strategy lab telemetry:', e);
+      if (errs.length > 0) setLoadError(errs.join(' | '));
+    } catch (e: any) {
+      setLoadError(e?.message || 'Failed to load strategy lab telemetry');
     }
   };
 
@@ -488,6 +495,41 @@ export const StrategyLabPage: React.FC = () => {
                     title="Restore full autonomous evaluation"
                   >
                     Auto
+                  </button>
+                  <button
+                    onClick={async () => {
+                      setActionLoadingId(strat.strategy_id);
+                      try {
+                        const res = await api.qualifyStrategy(strat.strategy_id);
+                        alert(`Qualification ${res?.qualified ? 'PASSED' : 'FAILED'}: ${res?.summary || ''}`);
+                        await loadData();
+                      } catch (e: any) {
+                        alert(`Qualification failed: ${e?.message}`);
+                      } finally {
+                        setActionLoadingId(null);
+                      }
+                    }}
+                    disabled={actionLoadingId === strat.strategy_id}
+                    className="px-2.5 py-1 text-[10px] font-bold rounded bg-blue-600/30 hover:bg-blue-600/50 text-blue-300 border border-blue-500/40 transition"
+                  >
+                    Qualify
+                  </button>
+                  <button
+                    onClick={async () => {
+                      setActionLoadingId(strat.strategy_id);
+                      try {
+                        await api.deployStrategyToPaper(strat.strategy_id);
+                        await loadData();
+                      } catch (e: any) {
+                        alert(`Deploy to paper failed: ${e?.message}`);
+                      } finally {
+                        setActionLoadingId(null);
+                      }
+                    }}
+                    disabled={actionLoadingId === strat.strategy_id}
+                    className="px-2.5 py-1 text-[10px] font-bold rounded bg-purple-600/30 hover:bg-purple-600/50 text-purple-300 border border-purple-500/40 transition"
+                  >
+                    Deploy Paper
                   </button>
                 </div>
               </div>

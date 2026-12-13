@@ -17,9 +17,14 @@ import {
   CortexChatResponse
 } from '../types';
 
+const isVercelHost =
+  typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
+
 const API_BASE =
   (import.meta as any).env?.VITE_API_BASE_URL ||
-  ((import.meta as any).env?.PROD ? 'https://sukoon-m98f.onrender.com/api/v1' : '/api/v1');
+  (isVercelHost || !(import.meta as any).env?.PROD
+    ? '/api/v1'
+    : 'https://sukoon-m98f.onrender.com/api/v1');
 
 // Non-secret CSRF token paired with the server-issued HttpOnly session cookie (kept in JS memory only).
 let inMemoryCsrfToken = '';
@@ -146,6 +151,16 @@ export const api = {
     fetchJson<{ status: string; message: string; readiness: any }>(`${API_BASE}/system/recover`, {
       method: 'POST',
     }),
+  reconcileOrphan: (brokerOrderId: string, expectedAccountId: string, idempotencyKey?: string) =>
+    fetchJson<any>(`${API_BASE}/system/reconcile-orphan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        broker_order_id: brokerOrderId,
+        expected_account_id: expectedAccountId,
+        ...(idempotencyKey ? { idempotency_key: idempotencyKey } : {}),
+      }),
+    }),
 
   // Paper Trading & Portfolio
   getPortfolio: (env: string = 'paper') => fetchJson<PaperPortfolioResponse>(`${API_BASE}/portfolio/${env}`),
@@ -178,6 +193,32 @@ export const api = {
     fetchJson<{ status: string; simultaneous_enabled: boolean }>(`${API_BASE}/evolution/simultaneous/toggle`, { method: 'POST' }),
   getAutonomousStatus: () => fetchJson<AutonomousStatus>(`${API_BASE}/autonomous/status`),
   toggleAutonomous: () => fetchJson<{ status: string; is_running: boolean }>(`${API_BASE}/autonomous/toggle`, { method: 'POST' }),
+  pauseAutonomous: (reason?: string) =>
+    fetchJson<any>(`${API_BASE}/autonomous/pause`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: reason || 'Operator paused monitor from dashboard' }),
+    }),
+  resumeAutonomous: (reason?: string) =>
+    fetchJson<any>(`${API_BASE}/autonomous/resume`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: reason || 'Operator resumed monitor from dashboard' }),
+    }),
+  getAutonomousDiagnostics: (limit: number = 20) =>
+    fetchJson<any>(`${API_BASE}/autonomous/diagnostics?limit=${limit}`),
+  qualifyStrategy: (strategyId: string) =>
+    fetchJson<any>(`${API_BASE}/evolution/strategy/${strategyId}/qualify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
+  deployStrategyToPaper: (strategyId: string) =>
+    fetchJson<any>(`${API_BASE}/evolution/strategy/${strategyId}/deploy-paper`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    }),
   triggerAutonomousScan: () => fetchJson<AutonomousStatus>(`${API_BASE}/autonomous/scan`, { method: 'POST' }),
   toggleWeekendReplay: () => fetchJson<{ status: string; weekend_replay_mode: boolean }>(`${API_BASE}/autonomous/weekend-replay/toggle`, { method: 'POST' }),
 

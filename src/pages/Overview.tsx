@@ -33,18 +33,22 @@ export const OverviewPage: React.FC = () => {
     try {
       if (isManual) setIsSyncing(true);
       setError(null);
-      const [h, r, g, p, a] = await Promise.all([
+      const [h, r, g, p, a] = await Promise.allSettled([
         api.getHealth(),
         api.getResources(),
         api.getGuardianStatus(),
         api.getPortfolio('paper'),
         api.getAutonomousStatus()
       ]);
-      setHealth(h);
-      setResources(r);
-      setGuardian(g);
-      setPortfolio(p);
-      setAutoStatus(a);
+      const errs: string[] = [];
+      if (h.status === 'fulfilled') setHealth(h.value); else errs.push(`health: ${h.reason?.message || 'failed'}`);
+      if (r.status === 'fulfilled') setResources(r.value); else errs.push(`resources: ${r.reason?.message || 'failed'}`);
+      if (g.status === 'fulfilled') setGuardian(g.value); else errs.push(`guardian: ${g.reason?.message || 'failed'}`);
+      if (p.status === 'fulfilled') setPortfolio(p.value); else errs.push(`portfolio: ${p.reason?.message || 'failed'}`);
+      if (a.status === 'fulfilled') setAutoStatus(a.value); else errs.push(`autonomous: ${a.reason?.message || 'failed'}`);
+      if (errs.length > 0) {
+        setError(errs.join(' | '));
+      }
       setLastSyncTime(new Date().toLocaleTimeString());
     } catch (err: any) {
       setError(err.message || 'Failed to fetch live backend telemetry');
@@ -123,7 +127,7 @@ export const OverviewPage: React.FC = () => {
       {error && (
         <div className="p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 flex items-center gap-3 text-sm">
           <AlertTriangle className="w-5 h-5 flex-shrink-0" />
-          <span>Backend Connection Notice: {error} (Ensure FastAPI backend is running on port 8000)</span>
+          <span>Backend Connection Notice: {error}</span>
         </div>
       )}
 
