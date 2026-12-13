@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck, LogOut, Wifi } from 'lucide-react';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { api, clearInMemorySession, setUnauthorizedHandler } from './api/client';
 import { SystemHealth, SystemResources, GuardianStatus } from './types';
 import { LoginScreen } from './components/LoginScreen';
@@ -133,7 +134,9 @@ export const App: React.FC = () => {
   ];
 
   return (
-    <div className="flex h-screen bg-[#0B0F19] text-gray-100 antialiased font-sans">
+    <>
+      <SpeedInsights />
+      <div className="flex h-screen bg-[#0B0F19] text-gray-100 antialiased font-sans">
       {/* Sidebar */}
       <aside className="w-64 border-r border-gray-800 bg-[#0E1322] flex flex-col justify-between">
         <div>
@@ -231,6 +234,7 @@ export const App: React.FC = () => {
         </main>
       </div>
     </div>
+    </>
   );
 };
 
