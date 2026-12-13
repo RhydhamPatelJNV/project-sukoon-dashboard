@@ -1,12 +1,24 @@
 export type SystemMode = 'RESEARCH' | 'PAPER' | 'LIVE';
 
 export interface SystemHealth {
-  status: 'HEALTHY' | 'SAFE_MODE' | 'DEGRADED';
+  status: 'HEALTHY' | 'SAFE_MODE' | 'DEGRADED' | string;
   is_paused: boolean;
   safe_mode: boolean;
-  environment: SystemMode;
+  environment: SystemMode | string;
   guardian_active: boolean;
   timestamp_utc: string;
+}
+
+export interface SystemState {
+  environment: string;
+  is_paused: boolean;
+  pause_reason?: string | null;
+  paused_by?: string | null;
+  paused_at_utc?: string | null;
+  safe_mode: boolean;
+  safe_mode_reason?: string | null;
+  safe_mode_triggered_by?: string | null;
+  safe_mode_at_utc?: string | null;
 }
 
 export type CortexConnectionState =
@@ -45,12 +57,43 @@ export interface SystemResources {
   memory_total_mb: number;
   memory_headroom_pct: number;
   cloud_ceiling_mb: number;
-  storage_used_gb: number;
-  storage_total_gb: number;
+  storage_used_gb: number | null;
+  storage_total_gb: number | null;
+  sqlite_ledger_bytes?: number;
   llama_concurrency_slots: number;
   active_model_id: string;
   llama_server_status?: string;
   cortex?: CortexStatus;
+}
+
+export interface SystemReadiness {
+  environment: string;
+  deployment_classification: string;
+  ready: boolean;
+  execution_allowed: boolean;
+  checks: Record<string, string>;
+  blocking_reasons: string[];
+  evaluated_at_utc: string;
+  build_sha?: string;
+  database?: string;
+  database_backend?: string;
+  durable_backend?: string;
+  groq_cloud_runtime?: string;
+  cortex?: CortexStatus;
+  symbol_master?: string;
+  guardian_engine?: string;
+  kill_switch_active?: boolean;
+  kill_switch_reason?: string | null;
+  kill_switch_incidents?: Array<Record<string, any>>;
+  recovery_requirements?: string[];
+  autonomous_trader?: string;
+  runtime_capabilities?: {
+    continuous_autonomous_supported: boolean;
+    ephemeral_local_fs: boolean;
+    note: string;
+  };
+  startup_recovery?: Record<string, any> | null;
+  telegram_outbox?: Record<string, any>;
 }
 
 export interface SpecialistRole {
@@ -66,7 +109,7 @@ export interface SpecialistRole {
   required_output?: string;
   prompt?: string;
   status?: 'REGISTERED_IDLE' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | string;
-  cognitive_state?: 'THINKING' | 'ANALYZING' | 'VALIDATING' | 'MONITORING' | 'STANDBY' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+  cognitive_state?: 'THINKING' | 'ANALYZING' | 'VALIDATING' | 'MONITORING' | 'STANDBY' | 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | string;
   heartbeat_at_utc?: string | null;
   latest_event_summary?: string | null;
   evidence_source?: string | null;
@@ -83,6 +126,18 @@ export interface MarketSymbol {
   is_active: boolean;
 }
 
+export interface MarketHoursStatus {
+  is_regular_market_open: boolean;
+  market_phase: string;
+  us_eastern_time: string;
+  indian_standard_time: string;
+  utc_time: string;
+  regular_hours_us: string;
+  regular_hours_ist: string;
+  is_dst_active: boolean;
+  time_zone_difference: string;
+}
+
 export interface DataQualityReport {
   active_feed: string;
   feed_caveat: string;
@@ -93,13 +148,22 @@ export interface DataQualityReport {
 }
 
 export interface GuardianStatus {
+  policy_id?: string;
+  policy_version?: string;
+  effective_timestamp_utc?: string;
+  authorization_source?: string;
+  conflict_flags?: string[];
   kill_switch_active: boolean;
   kill_switch_reason: string | null;
+  recovery_requirements?: string[];
+  kill_switch_incidents?: Array<Record<string, any>>;
+  durable_backend?: string;
   cash_only_enforced: boolean;
   daily_loss_limit_pct: number;
   max_drawdown_limit_pct: number;
   max_position_concentration_pct: number;
   max_order_notional: number;
+  quote_freshness_seconds?: number;
   veto_count_today: number;
   live_risk_budget: number;
 }
@@ -127,6 +191,7 @@ export interface OrderSubmitRequest {
 export interface OrderSubmitResponse {
   status: string;
   order_id?: string;
+  broker_order_id?: string;
   decision_id?: string;
   reasons?: string[];
   remaining_cash?: number;
@@ -163,23 +228,39 @@ export interface StrategySpec {
 
 export interface AutonomousStatus {
   is_running: boolean;
+  desired_monitor_state?: string;
+  monitor_state?: string;
+  actual_loop_health?: {
+    task_started?: boolean;
+    task_alive?: boolean;
+    last_loop_error?: string | null;
+    start_failure_reason?: string | null;
+  };
+  monitor_revision?: number;
+  monitor_updated_at_utc?: string | null;
+  monitor_operator?: string | null;
+  monitor_reason?: string | null;
+  execution_ready?: boolean;
+  order_execution_allowed?: boolean;
+  blocking_reasons?: string[];
+  global_paused?: boolean;
+  safe_mode?: boolean;
+  kill_switch_active?: boolean;
+  loop_vs_execution_note?: string;
   total_scans: number;
   scan_interval_seconds: number;
   last_scan_utc: string | null;
+  current_cycle_signal?: any;
   simultaneous_enabled: boolean;
   total_strategies_discovered?: number;
+  research_candidates_count?: number;
+  qualified_strategies_count?: number;
+  verified_active_paper_deployments_count?: number;
+  active_paper_deployments_count?: number;
+  no_deployment_reason?: string | null;
   weekend_replay_mode?: boolean;
-  market_calendar?: {
-    is_regular_market_open: boolean;
-    market_phase: string;
-    us_eastern_time: string;
-    indian_standard_time: string;
-    utc_time: string;
-    regular_hours_us: string;
-    regular_hours_ist: string;
-    is_dst_active: boolean;
-    time_zone_difference: string;
-  };
+  market_phase?: string;
+  market_calendar?: MarketHoursStatus;
   last_signal: {
     symbol: string;
     action: string;
@@ -190,6 +271,7 @@ export interface AutonomousStatus {
     rsi: number;
     timestamp_utc: string;
   } | null;
+  last_signal_at_utc?: string | null;
   last_trade: {
     order_id: string;
     symbol: string;
@@ -200,6 +282,7 @@ export interface AutonomousStatus {
     rationale: string;
     timestamp_utc: string;
   } | null;
+  last_cycle_summary?: Record<string, any> | null;
   active_strategies_count: number;
   recent_logs: Array<{
     timestamp_utc: string;
@@ -207,6 +290,13 @@ export interface AutonomousStatus {
     message: string;
     details?: Record<string, any>;
   }>;
+}
+
+export interface AutonomousDiagnosticsResponse {
+  monitor_state?: string;
+  recent_cycles?: Array<Record<string, any>>;
+  transition_events?: Array<Record<string, any>>;
+  [key: string]: any;
 }
 
 export interface OrderHistoryItem {
@@ -228,7 +318,31 @@ export interface OrderHistoryItem {
   filled_at_utc: string | null;
 }
 
-export type StrategyLifecycle = 'DISCOVERED' | 'INCUBATING' | 'CONFIDENT_ACTIVE' | 'PROBATION' | 'DROPPED';
+export type StrategyLifecycle =
+  | 'DISCOVERED'
+  | 'GENERATED'
+  | 'RESEARCH'
+  | 'REVIEWING'
+  | 'BACKTESTING'
+  | 'VALIDATING'
+  | 'OUT_OF_SAMPLE'
+  | 'ROBUSTNESS_TESTING'
+  | 'COMPETITION'
+  | 'PAPER_QUALIFICATION'
+  | 'INCUBATING'
+  | 'PAPER_ACTIVE'
+  | 'CONFIDENT_ACTIVE'
+  | 'PROMOTION_ELIGIBLE'
+  | 'PROBATION'
+  | 'PAUSED'
+  | 'NEEDS_REVISION'
+  | 'REVIEW_BLOCKED'
+  | 'SUSPENDED'
+  | 'QUARANTINED'
+  | 'REJECTED'
+  | 'RETIRED'
+  | 'DROPPED';
+
 export type StrategyFactor = 'MOMENTUM' | 'MEAN_REVERSION' | 'VOLATILITY_BREAKOUT' | 'REGIME_ALPHA';
 
 export interface DynamicStrategy {
@@ -254,6 +368,23 @@ export interface DynamicStrategy {
   created_at_utc: string;
   last_evaluated_utc: string;
   is_user_overridden: boolean;
+  version?: string;
+  generation_source?: string;
+  backtest_config_hash?: string;
+  qualified?: boolean;
+  transition_history?: Array<{
+    from?: string;
+    to?: string;
+    reason?: string;
+    operator?: string;
+    timestamp_utc?: string;
+    [key: string]: any;
+  }>;
+}
+
+export interface ExperimentSummary {
+  total_trials: number;
+  by_family: Record<string, number>;
 }
 
 export interface MarketNewsItem {
