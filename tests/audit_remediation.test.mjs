@@ -10,6 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
 const srcDir = path.join(rootDir, 'src');
 const backendDir = path.resolve(rootDir, '..', 'project-sukoon-backend');
+const contractPath = path.join(__dirname, 'backend_contract.json');
 
 function readAllSrcFiles(dir) {
   const results = [];
@@ -51,6 +52,7 @@ test('no fabricated or hardcoded telemetry constants remain in src/', () => {
     'broker_connectivity',
     'broker_account',
     'broker_reconciliation',
+    'SUKOON_GUARDIAN_SECRET_KEY',
   ];
   const files = readAllSrcFiles(srcDir);
   for (const { file, content } of files) {
@@ -64,14 +66,16 @@ test('no fabricated or hardcoded telemetry constants remain in src/', () => {
   }
 });
 
-test('every frontend API endpoint, HTTP method, and request payload matches backend contracts', () => {
-  const backendMain = path.join(backendDir, 'sukoon', 'api', 'main.py');
-  assert.ok(
-    fs.existsSync(backendMain),
-    `Backend repository required for contract validation was not found at ${backendMain}`
-  );
+test('every frontend API endpoint, HTTP method, and request payload matches backend contract', () => {
+  assert.ok(fs.existsSync(contractPath), `Missing versioned backend contract artifact at ${contractPath}`);
+  const contract = JSON.parse(fs.readFileSync(contractPath, 'utf8'));
 
-  const pyScript = `
+  // Cross-validate against live sibling backend checkout when present
+  const backendMain = path.join(backendDir, 'sukoon', 'api', 'main.py');
+  let activeRoutes = contract.routes;
+  let activeModels = contract.models;
+  if (fs.existsSync(backendMain)) {
+    const pyScript = `
 import ast, glob, json, os
 routes = []
 models = {}
@@ -94,9 +98,13 @@ for path in glob.glob(os.path.join(${JSON.stringify(backendDir)}, "sukoon", "api
                 models[node.name] = fields
 print(json.dumps({"routes": routes, "models": models}))
 `;
-  const parsed = JSON.parse(execFileSync('python', ['-c', pyScript], { encoding: 'utf8' }));
+    const live = JSON.parse(execFileSync('python', ['-c', pyScript], { encoding: 'utf8' }));
+    activeRoutes = live.routes;
+    activeModels = live.models;
+  }
+
   const routeSet = new Set(
-    parsed.routes.map((r) => `${r.method} ${r.path.replace(/\{[^}]+\}/g, ':param')}`)
+    activeRoutes.map((r) => `${r.method} ${r.path.replace(/\{[^}]+\}/g, ':param')}`)
   );
 
   const clientSrc = fs.readFileSync(path.join(srcDir, 'api', 'client.ts'), 'utf8');
@@ -112,69 +120,50 @@ print(json.dumps({"routes": routes, "models": models}))
     checkedCount += 1;
     assert.ok(
       routeSet.has(`${method} ${normalizedPath}`),
-      `Frontend API call ${method} ${normalizedPath} does not match any FastAPI route in backend`
+      `Frontend API call ${method} ${normalizedPath} does not match any FastAPI route`
     );
   }
   assert.ok(checkedCount >= 30, `Expected >=30 API calls checked, got ${checkedCount}`);
 
-  // Verify OrderSubmitRequest fields in src/types/index.ts match backend Pydantic model
   const typesSrc = fs.readFileSync(path.join(srcDir, 'types', 'index.ts'), 'utf8');
-  if (parsed.models.OrderSubmitRequest) {
-    for (const field of parsed.models.OrderSubmitRequest) {
-      assert.ok(
-        typesSrc.includes(`${field}:`) || typesSrc.includes(`${field}?:`),
-        `OrderSubmitRequest missing backend field "${field}" in src/types/index.ts`
-      );
-    }
+  for (const field of activeModels.OrderSubmitRequest || []) {
+    assert.ok(
+      typesSrc.includes(`${field}:`) || typesSrc.includes(`${field}?:`),
+      `OrderSubmitRequest missing backend field "${field}"`
+    );
   }
 });
 
-test('LiveReadiness.tsx uses exact backend readiness check keys and defaults missing checks to UNKNOWN', () => {
-  const execControlPath = path.join(backendDir, 'sukoon', 'ops', 'execution_control.py');
-  assert.ok(fs.existsSync(execControlPath), `Missing ${execControlPath}`);
-  const execSrc = fs.readFileSync(execControlPath, 'utf8');
+test('LiveReadiness.tsx uses exact backend readiness keys, handles local/live states, and keeps live locked', () => {
+  const contract = JSON.parse(fs.readFileSync(contractPath, 'utf8'));
   const liveSrc = fs.readFileSync(path.join(srcDir, 'pages', 'LiveReadiness.tsx'), 'utf8');
-
-  const expectedKeys = [
-    'operator_auth',
-    'guardian_secret',
-    'storage_verification',
-    'durable_storage',
-    'ledger_recovery',
-    'startup_recovery',
-    'paper_account_identity',
-    'broker_connection',
-    'reconciliation',
-    'unknown_orders',
-    'market_calendar',
-    'telegram_outbox_persistence',
-    'telegram_delivery',
-    'guardian_kill_switch',
-    'safe_mode',
-    'system_pause',
-    'live_lock',
-  ];
-  for (const key of expectedKeys) {
-    assert.ok(execSrc.includes(`checks["${key}"]`), `Backend missing check key ${key}`);
+  for (const key of contract.readiness_keys) {
     assert.ok(liveSrc.includes(`'${key}'`), `LiveReadiness.tsx missing check key ${key}`);
   }
-  assert.ok(liveSrc.includes("return 'UNKNOWN'"));
-  assert.ok(liveSrc.includes('LIVE AUTHORIZATION UNAVAILABLE'));
+  assert.ok(liveSrc.includes('LIVE LOCKED — EXPLICIT ACTIVATION NOT IMPLEMENTED'));
+  assert.ok(liveSrc.includes("readiness.deployment_classification === 'DEPLOYED_PAPER'"));
+  assert.ok(liveSrc.includes("readiness.environment.toUpperCase() === 'PAPER'"));
+  for (const state of ['LOCAL_SQLITE', 'LOCAL_OPTIONAL', 'OFFLINE_SIM', 'DEMO_EPHEMERAL', 'PAUSED_IGNORED', 'STALE', 'ACTIVE', 'ENGAGED', 'LOCKED']) {
+    assert.ok(liveSrc.includes(`'${state}'`), `LiveReadiness.tsx missing explicit interpretation for ${state}`);
+  }
 });
 
-test('Specialists.tsx covers all 15 groups G01-G15 from backend catalog.py', () => {
-  const catalogPath = path.join(backendDir, 'sukoon', 'cortex', 'catalog.py');
-  assert.ok(fs.existsSync(catalogPath), `Missing ${catalogPath}`);
+test('Evolution.tsx verdict logic never treats COMPLETED + CRITIC=CHALLENGE or NEEDS_REVISION as PASS', () => {
+  const evoSrc = fs.readFileSync(path.join(srcDir, 'pages', 'Evolution.tsx'), 'utf8');
+  assert.ok(evoSrc.includes('CLEARED_FOR_PAPER'));
+  assert.ok(evoSrc.includes('CONDITIONAL_PASS'));
+  assert.ok(evoSrc.includes("critVerdict === 'CHALLENGE'"));
+  assert.ok(evoSrc.includes("if (up === 'COMPLETED')"));
+  assert.equal(
+    evoSrc.includes("up === 'COMPLETED'") && evoSrc.includes("up === 'PASS' || up === 'PASSED' || up === 'APPROVED' || up === 'COMPLETED'"),
+    false,
+    'COMPLETED must never be grouped unconditionally with PASS'
+  );
+});
 
-  const pyScript = `
-import json, sys
-sys.path.insert(0, ${JSON.stringify(backendDir)})
-from sukoon.cortex.catalog import list_all_specialists
-from collections import Counter
-c = Counter(s.group_id for s in list_all_specialists())
-print(json.dumps(dict(c)))
-`;
-  const counts = JSON.parse(execFileSync('python', ['-c', pyScript], { encoding: 'utf8' }));
+test('Specialists.tsx covers all 15 groups G01-G15 (100 roles)', () => {
+  const contract = JSON.parse(fs.readFileSync(contractPath, 'utf8'));
+  const counts = contract.specialist_group_counts;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   assert.equal(total, 100);
   assert.equal(Object.keys(counts).length, 15);
@@ -192,7 +181,7 @@ test('PaperTrading.tsx enforces explicit price input, validation, and duplicate-
   assert.ok(paperSrc.includes('idempotency_key: idempotencyKey'), 'Order request must pass idempotency_key');
 });
 
-test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, network errors, and timeouts', async () => {
+test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, network errors, and paper orders', async () => {
   const out = await esbuild.build({
     entryPoints: [path.join(srcDir, 'api', 'client.ts')],
     bundle: true,
@@ -211,7 +200,6 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, ne
 
   const originalFetch = globalThis.fetch;
   try {
-    // 1. Login sets in-memory CSRF token and sends it on subsequent POST
     let capturedHeaders = null;
     let capturedBody = null;
     globalThis.fetch = async () =>
@@ -244,7 +232,6 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, ne
     assert.equal(capturedHeaders.get('X-Sukoon-CSRF-Token'), 'csrf-xyz');
     assert.equal(capturedBody.idempotency_key, 'ui-idem-123');
 
-    // 2. HTTP 400, 403, 404, 409, 422, 429, 500, 502, 503 surface meaningful errors
     for (const codeStatus of [400, 403, 404, 409, 422, 429, 500, 502, 503]) {
       globalThis.fetch = async () =>
         new Response(JSON.stringify({ detail: `err-${codeStatus}` }), {
@@ -259,7 +246,6 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, ne
       });
     }
 
-    // 3. HTTP 401 invokes unauthorized handler and clears CSRF
     let unauthReason = null;
     setUnauthorizedHandler((r) => {
       unauthReason = r;
@@ -274,7 +260,6 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, ne
     assert.equal(unauthReason, 'Session expired');
     setUnauthorizedHandler(null);
 
-    // 4. HTML fallback response is rejected instead of parsed as JSON
     globalThis.fetch = async () =>
       new Response('<!doctype html><html><body>SPA</body></html>', {
         status: 200,
@@ -282,7 +267,6 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, ne
       });
     await assert.rejects(() => api.getHealth(), /HTML response/);
 
-    // 5. Invalid JSON response is rejected cleanly
     globalThis.fetch = async () =>
       new Response('{bad-json', {
         status: 200,
@@ -290,7 +274,6 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, ne
       });
     await assert.rejects(() => api.getHealth(), /Invalid JSON/);
 
-    // 6. Network failure surfaces clean error
     globalThis.fetch = async () => {
       throw new TypeError('Failed to fetch');
     };

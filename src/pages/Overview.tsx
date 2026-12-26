@@ -12,10 +12,11 @@ import {
   Calendar,
 } from 'lucide-react';
 import { api } from '../api/client';
-import { SystemHealth, SystemResources, GuardianStatus, PaperPortfolioResponse, AutonomousStatus } from '../types';
+import { SystemHealth, SystemState, SystemResources, GuardianStatus, PaperPortfolioResponse, AutonomousStatus } from '../types';
 
 export const OverviewPage: React.FC = () => {
   const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [sysState, setSysState] = useState<SystemState | null>(null);
   const [resources, setResources] = useState<SystemResources | null>(null);
   const [guardian, setGuardian] = useState<GuardianStatus | null>(null);
   const [portfolio, setPortfolio] = useState<PaperPortfolioResponse | null>(null);
@@ -33,8 +34,9 @@ export const OverviewPage: React.FC = () => {
     try {
       if (isManual) setIsSyncing(true);
       setError(null);
-      const [h, r, g, p, a] = await Promise.allSettled([
+      const [h, s, r, g, p, a] = await Promise.allSettled([
         api.getHealth(signal),
+        api.getSystemState(signal),
         api.getResources(signal),
         api.getGuardianStatus(signal),
         api.getPortfolio('paper', signal),
@@ -45,6 +47,8 @@ export const OverviewPage: React.FC = () => {
       const errs: string[] = [];
       if (h.status === 'fulfilled') setHealth(h.value);
       else errs.push(`health: ${h.reason?.message || 'failed'}`);
+      if (s.status === 'fulfilled') setSysState(s.value);
+      else errs.push(`state: ${s.reason?.message || 'failed'}`);
       if (r.status === 'fulfilled') setResources(r.value);
       else errs.push(`resources: ${r.reason?.message || 'failed'}`);
       if (g.status === 'fulfilled') setGuardian(g.value);
@@ -73,10 +77,10 @@ export const OverviewPage: React.FC = () => {
   }, [fetchAll]);
 
   const handleTogglePause = async () => {
-    if (!health) return;
+    if (!sysState) return;
     setActionMsg(null);
     try {
-      if (health.is_paused) {
+      if (sysState.is_paused) {
         await api.resumeSystem();
         setActionMsg('System entries resumed.');
       } else {
@@ -129,15 +133,15 @@ export const OverviewPage: React.FC = () => {
           <button
             type="button"
             onClick={handleTogglePause}
-            disabled={!health}
+            disabled={!sysState}
             className={`flex items-center gap-2 px-3 py-1.5 text-xs font-semibold rounded-lg transition disabled:opacity-50 ${
-              health?.is_paused
+              sysState?.is_paused
                 ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                 : 'bg-amber-600 hover:bg-amber-500 text-white'
             }`}
           >
-            {health?.is_paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
-            <span>{health?.is_paused ? 'Resume System' : 'Pause Entries'}</span>
+            {sysState?.is_paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
+            <span>{sysState?.is_paused ? 'Resume System' : 'Pause Entries'}</span>
           </button>
         </div>
       </div>
@@ -228,13 +232,13 @@ export const OverviewPage: React.FC = () => {
             <span className="text-xs font-mono text-gray-400">({health?.environment || 'UNKNOWN'})</span>
           </div>
           <p className="text-[11px] text-gray-500 mt-1">
-            {health
-              ? health.safe_mode
+            {sysState
+              ? sysState.safe_mode
                 ? 'SAFE_MODE active'
-                : health.is_paused
+                : sysState.is_paused
                 ? 'Trading PAUSED by operator'
                 : 'Operator pause inactive'
-              : 'Health endpoint unavailable'}
+              : 'System state unavailable'}
           </p>
         </div>
 

@@ -2,10 +2,7 @@ export type SystemMode = 'RESEARCH' | 'PAPER' | 'LIVE';
 
 export interface SystemHealth {
   status: 'HEALTHY' | 'SAFE_MODE' | 'DEGRADED' | string;
-  is_paused: boolean;
-  safe_mode: boolean;
   environment: SystemMode | string;
-  guardian_active: boolean;
   timestamp_utc: string;
 }
 
@@ -99,13 +96,33 @@ export interface SystemReadiness {
 export interface DataQualityReport {
   active_feed: string;
   feed_caveat: string;
+  counter_utc_date?: string;
   quotes_validated_today: number;
   bars_validated_today: number;
+  lifetime_quotes_validated?: number;
+  lifetime_bars_validated?: number;
   quarantined_items_count: number;
   average_latency_ms: number;
+  stale_threshold_seconds?: number;
   latest_quote_timestamp_utc?: string | null;
   data_age_seconds?: number | null;
   is_stale?: boolean | null;
+}
+
+export interface SpecialistReviewResponse {
+  strategy_id: string;
+  review_status: string;
+  decision?: 'APPROVED' | 'NEEDS_REVISION' | 'BLOCKED' | 'UNKNOWN' | string;
+  approved?: boolean;
+  proponent_verdict?: string;
+  critic_verdict?: string;
+  blocked: boolean;
+  is_mock_only?: boolean;
+  blocking_reason?: string;
+  reviews: Array<Record<string, any>>;
+  disagreement_preserved: boolean;
+  saig_verdict?: string;
+  saig_passed?: boolean;
 }
 
 export interface SpecialistRole {

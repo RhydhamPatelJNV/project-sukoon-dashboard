@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ShieldCheck, ShieldAlert, LogOut, Wifi, WifiOff, Menu, X } from 'lucide-react';
 import { api, clearInMemorySession, getApiBaseUrl, setUnauthorizedHandler } from './api/client';
-import { SystemHealth, SystemResources, GuardianStatus, DataQualityReport } from './types';
+import { SystemHealth, SystemState, SystemResources, GuardianStatus, DataQualityReport } from './types';
 import { LoginScreen } from './components/LoginScreen';
 
 import { OverviewPage } from './pages/Overview';
@@ -38,6 +38,7 @@ export const App: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
   const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [sysState, setSysState] = useState<SystemState | null>(null);
   const [resources, setResources] = useState<SystemResources | null>(null);
   const [guardian, setGuardian] = useState<GuardianStatus | null>(null);
   const [dataQuality, setDataQuality] = useState<DataQualityReport | null>(null);
@@ -88,8 +89,9 @@ export const App: React.FC = () => {
       activeController = new AbortController();
       const signal = activeController.signal;
       try {
-        const [h, r, g, dq] = await Promise.allSettled([
+        const [h, s, r, g, dq] = await Promise.allSettled([
           api.getHealth(signal),
+          api.getSystemState(signal),
           api.getResources(signal),
           api.getGuardianStatus(signal),
           api.getDataQuality(signal),
@@ -99,6 +101,10 @@ export const App: React.FC = () => {
         let anySuccess = false;
         if (h.status === 'fulfilled') {
           setHealth(h.value);
+          anySuccess = true;
+        }
+        if (s.status === 'fulfilled') {
+          setSysState(s.value);
           anySuccess = true;
         }
         if (r.status === 'fulfilled') {
@@ -136,6 +142,7 @@ export const App: React.FC = () => {
     await api.logout();
     clearInMemorySession();
     setHealth(null);
+    setSysState(null);
     setResources(null);
     setGuardian(null);
     setDataQuality(null);
@@ -202,7 +209,7 @@ export const App: React.FC = () => {
   const guardianBadge = guardian
     ? guardian.kill_switch_active
       ? { text: 'Kill-Switch Engaged', danger: true }
-      : health?.safe_mode
+      : sysState?.safe_mode
       ? { text: 'Safe Mode Active', danger: true }
       : { text: 'Guardian Active', danger: false }
     : { text: 'Guardian Unavailable', danger: true };

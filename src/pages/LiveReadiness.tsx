@@ -18,7 +18,7 @@ import {
   SystemReadiness,
 } from '../types';
 
-type CheckTone = 'PASS' | 'WARN' | 'FAIL' | 'UNKNOWN';
+type CheckTone = 'PASS' | 'LOCAL' | 'WARN' | 'FAIL' | 'UNKNOWN';
 
 interface ReadinessCheckItem {
   id: string;
@@ -31,8 +31,8 @@ interface ReadinessCheckItem {
 }
 
 const BACKEND_CHECK_SPECS: Array<{ key: string; label: string; detail: string }> = [
-  { key: 'operator_auth', label: 'Operator Auth', detail: 'SUKOON_OPERATOR_API_KEY configuration check' },
-  { key: 'guardian_secret', label: 'Guardian Secret', detail: 'Independent SUKOON_GUARDIAN_SECRET_KEY check' },
+  { key: 'operator_auth', label: 'Operator Auth', detail: 'Operator authentication credential configuration check' },
+  { key: 'guardian_secret', label: 'Guardian Secret', detail: 'Independent Guardian cryptographic secret check' },
   { key: 'storage_verification', label: 'Storage Verification', detail: 'Read/write storage verification' },
   { key: 'durable_storage', label: 'Durable Storage', detail: 'Convex / durable storage verification for deployed paper' },
   { key: 'ledger_recovery', label: 'Ledger Recovery', detail: 'Immutable event ledger integrity check' },
@@ -49,6 +49,29 @@ const BACKEND_CHECK_SPECS: Array<{ key: string; label: string; detail: string }>
   { key: 'system_pause', label: 'System Pause', detail: 'Operator trading-system pause state' },
   { key: 'live_lock', label: 'Live Trading Lock', detail: 'Live risk budget enforcement when environment=LIVE' },
 ];
+
+export function interpretReadinessCheckTone(rawVal?: string): CheckTone {
+  if (!rawVal) return 'UNKNOWN';
+  switch (rawVal.trim().toUpperCase()) {
+    case 'PASS':
+      return 'PASS';
+    case 'LOCAL_SQLITE':
+    case 'LOCAL_OPTIONAL':
+    case 'OFFLINE_SIM':
+    case 'DEMO_EPHEMERAL':
+    case 'PAUSED_IGNORED':
+      return 'LOCAL';
+    case 'STALE':
+      return 'WARN';
+    case 'FAIL':
+    case 'ACTIVE':
+    case 'ENGAGED':
+    case 'LOCKED':
+      return 'FAIL';
+    default:
+      return 'UNKNOWN';
+  }
+}
 
 export const LiveReadinessPage: React.FC = () => {
   const [readiness, setReadiness] = useState<SystemReadiness | null>(null);
@@ -114,33 +137,24 @@ export const LiveReadinessPage: React.FC = () => {
   const checkMap = readiness?.checks || {};
   const evalTs = readiness?.evaluated_at_utc || null;
 
-  const toneFromCheck = (val?: string): CheckTone => {
-    if (!val) return 'UNKNOWN';
-    const up = val.toUpperCase();
-    if (up === 'PASS') return 'PASS';
-    if (up === 'DEMO_EPHEMERAL' || up === 'OFFLINE_SIM' || up === 'PAUSED_IGNORED' || up === 'STALE') {
-      return 'WARN';
-    }
-    return 'FAIL';
-  };
-
-  // 1. Exact backend checks from ReadinessResult.checks
   const backendCheckItems: ReadinessCheckItem[] = BACKEND_CHECK_SPECS
     .filter((spec) => spec.key !== 'live_lock' || checkMap.live_lock !== undefined)
     .map((spec) => {
       const rawVal = checkMap[spec.key];
+      const tone = interpretReadinessCheckTone(rawVal);
       return {
         id: spec.key,
         label: `${spec.label} (${spec.key})`,
         status: rawVal ?? 'UNKNOWN',
-        tone: toneFromCheck(rawVal),
+        tone,
         source: 'GET /api/v1/system/readiness',
         checkedAt: evalTs,
-        detail: rawVal ? spec.detail : `Check "${spec.key}" was not returned by /api/v1/system/readiness.`,
+        detail: rawVal
+          ? `${spec.detail}${tone === 'LOCAL' ? ' (Local/Demo mode — not eligible for deployed paper)' : ''}`
+          : `Check "${spec.key}" was not returned by /api/v1/system/readiness.`,
       };
     });
 
-  // 2. Independent Market-Data Freshness & Cortex Checks (never infer PASS from daily counters)
   const hasMarketFreshnessEvidence = Boolean(
     dataQuality &&
       dataQuality.latest_quote_timestamp_utc &&
@@ -172,7 +186,7 @@ export const LiveReadinessPage: React.FC = () => {
       source: 'GET /api/v1/system/health',
       checkedAt: health?.timestamp_utc || null,
       detail: health
-        ? `Environment: ${health.environment} • Guardian active: ${String(health.guardian_active)}`
+        ? `Environment: ${health.environment} • Timestamp: ${health.timestamp_utc}`
         : 'Health endpoint unavailable.',
     },
     {
@@ -194,7 +208,7 @@ export const LiveReadinessPage: React.FC = () => {
       id: 'cortex_provider',
       label: 'Cortex & Model Provider Verification',
       status: cortex ? cortex.status : 'UNKNOWN',
-      tone: cortex ? (cortex.connected && !cortex.is_mock ? 'PASS' : cortex.is_mock ? 'WARN' : 'FAIL') : 'UNKNOWN',
+      tone: cortex ? (cortex.connected && !cortex.is_mock ? 'PASS' : cortex.is_mock ? 'LOCAL' : 'FAIL') : 'UNKNOWN',
       source: 'GET /api/v1/cortex/status',
       checkedAt: cortex?.checked_at_utc || null,
       detail: cortex
@@ -205,23 +219,22 @@ export const LiveReadinessPage: React.FC = () => {
 
   const allChecks = [...backendCheckItems, ...extraChecks];
 
-  // Three distinct readiness concepts
+  // Three strictly separated readiness concepts
   const backendOperationalReady = Boolean(health && health.status === 'HEALTHY');
   const paperExecutionEligible = Boolean(
-    readiness && readiness.ready === true && readiness.execution_allowed === true
-  );
-  const liveAuthorizationAvailable = Boolean(
-    paperExecutionEligible &&
-      readiness?.environment?.toUpperCase() === 'LIVE' &&
-      guardian &&
-      guardian.live_risk_budget > 0 &&
-      checkMap.live_lock !== 'LOCKED'
+    readiness &&
+      readiness.ready === true &&
+      readiness.execution_allowed === true &&
+      readiness.deployment_classification === 'DEPLOYED_PAPER' &&
+      readiness.environment.toUpperCase() === 'PAPER'
   );
 
   const badgeForTone = (tone: CheckTone) => {
     switch (tone) {
       case 'PASS':
         return 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30';
+      case 'LOCAL':
+        return 'bg-blue-500/10 text-blue-300 border-blue-500/30';
       case 'WARN':
         return 'bg-amber-500/10 text-amber-300 border-amber-500/30';
       case 'FAIL':
@@ -265,7 +278,11 @@ export const LiveReadinessPage: React.FC = () => {
             <span className="text-xs font-mono uppercase text-gray-400">1. Backend Operational</span>
             <span
               className={`px-2.5 py-0.5 text-xs font-bold rounded-full border font-mono ${
-                health ? (backendOperationalReady ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-amber-500/20 text-amber-300 border-amber-500/40') : 'bg-gray-800 text-gray-300 border-gray-700'
+                health
+                  ? backendOperationalReady
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                  : 'bg-gray-800 text-gray-300 border-gray-700'
               }`}
             >
               {health ? health.status : 'UNKNOWN'}
@@ -317,11 +334,11 @@ export const LiveReadinessPage: React.FC = () => {
               3. Live-Trading Authorization
             </span>
             <span className="px-2.5 py-0.5 text-xs font-bold rounded-full border font-mono bg-rose-500/15 text-rose-300 border-rose-500/30">
-              {liveAuthorizationAvailable ? 'AUTHORIZED' : 'LIVE AUTHORIZATION UNAVAILABLE'}
+              LIVE LOCKED — EXPLICIT ACTIVATION NOT IMPLEMENTED
             </span>
           </div>
           <p className="text-xs text-gray-400">
-            No backend live-trading activation endpoint exists in V1. Live risk budget:{' '}
+            Live authorization is never inferred from readiness or risk budget. Server-side live activation is not implemented; live risk budget:{' '}
             <span className="font-mono text-white">
               {guardian ? `$${guardian.live_risk_budget.toFixed(2)}` : 'UNKNOWN'}
             </span>
@@ -338,7 +355,7 @@ export const LiveReadinessPage: React.FC = () => {
               <div className="flex items-center gap-2">
                 {item.tone === 'PASS' ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-400 flex-shrink-0" />
-                ) : item.tone === 'WARN' ? (
+                ) : item.tone === 'LOCAL' || item.tone === 'WARN' ? (
                   <ShieldAlert className="w-4 h-4 text-amber-400 flex-shrink-0" />
                 ) : item.tone === 'FAIL' ? (
                   <XCircle className="w-4 h-4 text-red-400 flex-shrink-0" />

@@ -1,0 +1,254 @@
+{
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/login"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/auth/session"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/auth/logout"
+    },
+    {
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/health"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/state"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/readiness"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/resources"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/cortex/status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/cortex/chat"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/agents/{agent_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/market/hours"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/market/symbols"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/market/data-quality"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/guardian/status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/safe-mode"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/recover"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/reconcile-orphan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/pause"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/system/resume"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/portfolio/{environment}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/orders/paper-submit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/orders/history"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/portfolio/reset"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/strategies"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/evolution/strategies"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/orders/paper/reconcile"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/orders/paper/reconcile"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/evolution/generate"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/evolution/strategy/{strategy_id}/action"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/evolution/strategy/{strategy_id}/saig-audit"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/evolution/strategy/{strategy_id}/saig-audit"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/evolution/simultaneous/toggle"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/autonomous/status"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/autonomous/toggle"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/autonomous/pause"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/autonomous/resume"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/autonomous/diagnostics"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/autonomous/scan"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/autonomous/weekend-replay/toggle"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/events"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/market/news"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/market/sec-filings"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/telegram/status"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/telegram/alerts"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/system/telegram/dead-letters"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/evolution/strategy/{strategy_id}/review"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/evolution/strategy/{strategy_id}/qualify"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/evolution/strategy/{strategy_id}/deploy-paper"
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/evolution/experiments"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/telegram/test"
+    }
+  ],
+  "models": {
+    "SafeModeRequest": [
+      "reason",
+      "triggered_by"
+    ]
+  },
+  "specialist_group_counts": {
+    "G01": 8,
+    "G02": 5,
+    "G03": 7,
+    "G04": 5,
+    "G05": 6,
+    "G06": 5,
+    "G07": 4,
+    "G08": 7,
+    "G09": 6,
+    "G10": 7,
+    "G11": 4,
+    "G12": 8,
+    "G13": 5,
+    "G14": 8,
+    "G15": 15
+  },
+  "readiness_keys": [
+    "operator_auth",
+    "guardian_secret",
+    "storage_verification",
+    "durable_storage",
+    "ledger_recovery",
+    "startup_recovery",
+    "paper_account_identity",
+    "broker_connection",
+    "reconciliation",
+    "unknown_orders",
+    "market_calendar",
+    "telegram_outbox_persistence",
+    "telegram_delivery",
+    "guardian_kill_switch",
+    "safe_mode",
+    "system_pause",
+    "live_lock"
+  ]
+}

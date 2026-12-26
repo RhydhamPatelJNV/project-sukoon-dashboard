@@ -87,18 +87,55 @@ export const EvolutionPage: React.FC = () => {
   const classifyVerdict = (
     rawStatus: any,
     explicitBool?: boolean | null
-  ): 'PASS' | 'FAIL' | 'BLOCKED' | 'INCOMPLETE' | 'ERROR' | 'UNKNOWN' => {
+  ): 'PASS' | 'CONDITIONAL' | 'FAIL' | 'BLOCKED' | 'INCOMPLETE' | 'ERROR' | 'UNKNOWN' => {
     const up = typeof rawStatus === 'string' ? rawStatus.trim().toUpperCase() : '';
-    if (up === 'PASS' || up === 'PASSED' || up === 'APPROVED' || up === 'COMPLETED') {
+    if (up === 'PASS' || up === 'PASSED' || up === 'APPROVED' || up === 'CLEARED_FOR_PAPER') {
       return explicitBool === false ? 'FAIL' : 'PASS';
     }
-    if (up === 'FAIL' || up === 'FAILED' || up === 'REJECTED' || up === 'NEEDS_REVISION') return 'FAIL';
+    if (up === 'CONDITIONAL_PASS') return 'CONDITIONAL';
+    if (up === 'FAIL' || up === 'FAILED' || up === 'REJECTED' || up === 'NEEDS_REVISION' || up === 'CHALLENGE') {
+      return 'FAIL';
+    }
     if (up.includes('BLOCK')) return 'BLOCKED';
     if (up.includes('INCOMPLETE') || up.includes('INSUFFICIENT') || up.includes('UNAVAILABLE')) return 'INCOMPLETE';
     if (up.includes('ERROR')) return 'ERROR';
+    // COMPLETED means operation finished — never treat COMPLETED as PASS
+    if (up === 'COMPLETED') {
+      return explicitBool === true ? 'PASS' : explicitBool === false ? 'FAIL' : 'UNKNOWN';
+    }
     if (explicitBool === true) return 'PASS';
     if (explicitBool === false) return 'FAIL';
     return 'UNKNOWN';
+  };
+
+  const evaluateReviewDecision = (res: any): { ok: boolean; label: string } => {
+    if (!res || typeof res !== 'object') return { ok: false, label: 'UNKNOWN' };
+    if (res.blocked || res.review_status === 'REVIEW_BLOCKED') {
+      return { ok: false, label: 'BLOCKED' };
+    }
+    if (res.is_mock_only || res.review_status === 'MOCK_ONLY') {
+      return { ok: false, label: 'BLOCKED (MOCK_ONLY)' };
+    }
+    const reviews: Array<Record<string, any>> = Array.isArray(res.reviews) ? res.reviews : [];
+    const prop = reviews.find((r) => String(r.role || '').toUpperCase() === 'PROPONENT');
+    const crit = reviews.find((r) => String(r.role || '').toUpperCase() === 'CRITIC');
+    const propVerdict = String(res.proponent_verdict || prop?.verdict || 'UNKNOWN').toUpperCase();
+    const critVerdict = String(res.critic_verdict || crit?.verdict || 'UNKNOWN').toUpperCase();
+    const saigOk = res.saig_passed === true;
+
+    if (critVerdict === 'CHALLENGE' || res.decision === 'NEEDS_REVISION') {
+      return { ok: false, label: `NEEDS_REVISION (CRITIC=${critVerdict})` };
+    }
+    if (res.decision === 'APPROVED' && propVerdict === 'APPROVE' && critVerdict === 'PASS' && saigOk) {
+      return { ok: true, label: 'APPROVED' };
+    }
+    if (propVerdict === 'APPROVE' && critVerdict === 'PASS' && saigOk && res.approved === true) {
+      return { ok: true, label: 'APPROVED' };
+    }
+    return {
+      ok: false,
+      label: String(res.decision || 'UNKNOWN'),
+    };
   };
 
   const handleSaigAudit = async (strategyId: string) => {
@@ -126,21 +163,11 @@ export const EvolutionPage: React.FC = () => {
     try {
       const res = await api.reviewStrategy(strategyId);
       setReviewResults((prev) => ({ ...prev, [strategyId]: res }));
-      if (res?.blocked || res?.review_status === 'REVIEW_BLOCKED') {
-        setActionFeedback({
-          ok: false,
-          text: `Specialist review BLOCKED for ${strategyId}: ${res?.blocking_reason || res?.review_status || 'Blocked'}`,
-        });
-      } else {
-        const verdict = classifyVerdict(
-          res?.review_status || res?.verdict || res?.status,
-          res?.approved ?? (res?.saig_passed === true && !res?.blocked ? null : false)
-        );
-        setActionFeedback({
-          ok: verdict === 'PASS',
-          text: `Specialist review for ${strategyId}: ${verdict} (${res?.review_status || 'UNSPECIFIED'}${res?.is_mock_only ? ' • MOCK_ONLY' : ''}).`,
-        });
-      }
+      const evalRes = evaluateReviewDecision(res);
+      setActionFeedback({
+        ok: evalRes.ok,
+        text: `Specialist review for ${strategyId}: ${evalRes.label}${res?.blocking_reason ? ` — ${res.blocking_reason}` : ''}.`,
+      });
       await loadEvolution();
     } catch (err: any) {
       setActionFeedback({ ok: false, text: `Specialist review ERROR for ${strategyId}: ${err?.message}` });
@@ -154,9 +181,11 @@ export const EvolutionPage: React.FC = () => {
     setActionFeedback(null);
     try {
       const res = await api.qualifyStrategy(strategyId);
-      const verdict = classifyVerdict(res?.status || res?.verdict, res?.qualified);
+      const verdict = res?.qualified === true
+        ? 'PASS'
+        : classifyVerdict(res?.decision || res?.verdict || res?.status, res?.qualified);
       setActionFeedback({
-        ok: verdict === 'PASS',
+        ok: verdict === 'PASS' && res?.qualified === true,
         text: `Qualification for ${strategyId}: ${verdict} — ${res?.summary || res?.reason || ''}`,
       });
       await loadEvolution();
@@ -352,12 +381,10 @@ export const EvolutionPage: React.FC = () => {
                     <div>
                       Specialist vs Critic Review:{' '}
                       {review ? (() => {
-                        const v = review.blocked || review.review_status === 'REVIEW_BLOCKED'
-                          ? 'BLOCKED'
-                          : classifyVerdict(review.review_status || review.verdict || review.status, review.approved);
+                        const evalRes = evaluateReviewDecision(review);
                         return (
-                          <span className={v === 'PASS' ? 'text-emerald-300' : 'text-amber-300'}>
-                            {v} ({review.review_status || 'UNSPECIFIED'})
+                          <span className={evalRes.ok ? 'text-emerald-300' : 'text-amber-300'}>
+                            {evalRes.label}
                             {review.blocking_reason ? ` — ${review.blocking_reason}` : ''}
                           </span>
                         );
