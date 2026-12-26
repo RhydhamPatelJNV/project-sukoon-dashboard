@@ -1,0 +1,50 @@
+name: Dashboard CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify-dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dashboard repository
+        uses: actions/checkout@v4
+        with:
+          path: project-sukoon-dashboard
+
+      - name: Checkout backend repository for API contract verification
+        uses: actions/checkout@v4
+        with:
+          repository: RhydhamPatelJNV/project-sukoon-backend
+          path: project-sukoon-backend
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: project-sukoon-dashboard/package-lock.json
+
+      - name: Setup Python for AST contract checks
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        working-directory: project-sukoon-dashboard
+        run: npm ci
+
+      - name: TypeScript typecheck
+        working-directory: project-sukoon-dashboard
+        run: npx tsc --noEmit
+
+      - name: Production Vite build
+        working-directory: project-sukoon-dashboard
+        run: npm run build
+
+      - name: Run automated & backend contract tests
+        working-directory: project-sukoon-dashboard
+        run: npm test

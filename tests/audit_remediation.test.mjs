@@ -64,17 +64,17 @@ test('no fabricated or hardcoded telemetry constants remain in src/', () => {
   }
 });
 
-test('every frontend API endpoint and method matches actual FastAPI routes in project-sukoon-backend', () => {
+test('every frontend API endpoint, HTTP method, and request payload matches backend contracts', () => {
   const backendMain = path.join(backendDir, 'sukoon', 'api', 'main.py');
   assert.ok(
     fs.existsSync(backendMain),
     `Backend repository required for contract validation was not found at ${backendMain}`
   );
 
-  // Extract routes via Python AST from main.py (and any APIRouter files) without importing runtime singletons
   const pyScript = `
 import ast, glob, json, os
 routes = []
+models = {}
 for path in glob.glob(os.path.join(${JSON.stringify(backendDir)}, "sukoon", "api", "*.py")):
     tree = ast.parse(open(path, "r", encoding="utf-8").read(), filename=path)
     for node in ast.walk(tree):
@@ -85,12 +85,18 @@ for path in glob.glob(os.path.join(${JSON.stringify(backendDir)}, "sukoon", "api
                         arg0 = dec.args[0]
                         if isinstance(arg0, ast.Constant) and isinstance(arg0.value, str):
                             routes.append({"method": dec.func.attr.upper(), "path": arg0.value})
-print(json.dumps(routes))
+        elif isinstance(node, ast.ClassDef):
+            fields = []
+            for item in node.body:
+                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+                    fields.append(item.target.id)
+            if fields:
+                models[node.name] = fields
+print(json.dumps({"routes": routes, "models": models}))
 `;
-  const rawRoutes = execFileSync('python', ['-c', pyScript], { encoding: 'utf8' });
-  const backendRoutes = JSON.parse(rawRoutes);
+  const parsed = JSON.parse(execFileSync('python', ['-c', pyScript], { encoding: 'utf8' }));
   const routeSet = new Set(
-    backendRoutes.map((r) => `${r.method} ${r.path.replace(/\{[^}]+\}/g, ':param')}`)
+    parsed.routes.map((r) => `${r.method} ${r.path.replace(/\{[^}]+\}/g, ':param')}`)
   );
 
   const clientSrc = fs.readFileSync(path.join(srcDir, 'api', 'client.ts'), 'utf8');
@@ -110,9 +116,20 @@ print(json.dumps(routes))
     );
   }
   assert.ok(checkedCount >= 30, `Expected >=30 API calls checked, got ${checkedCount}`);
+
+  // Verify OrderSubmitRequest fields in src/types/index.ts match backend Pydantic model
+  const typesSrc = fs.readFileSync(path.join(srcDir, 'types', 'index.ts'), 'utf8');
+  if (parsed.models.OrderSubmitRequest) {
+    for (const field of parsed.models.OrderSubmitRequest) {
+      assert.ok(
+        typesSrc.includes(`${field}:`) || typesSrc.includes(`${field}?:`),
+        `OrderSubmitRequest missing backend field "${field}" in src/types/index.ts`
+      );
+    }
+  }
 });
 
-test('LiveReadiness.tsx uses exact backend readiness check keys from execution_control.py', () => {
+test('LiveReadiness.tsx uses exact backend readiness check keys and defaults missing checks to UNKNOWN', () => {
   const execControlPath = path.join(backendDir, 'sukoon', 'ops', 'execution_control.py');
   assert.ok(fs.existsSync(execControlPath), `Missing ${execControlPath}`);
   const execSrc = fs.readFileSync(execControlPath, 'utf8');
@@ -141,6 +158,8 @@ test('LiveReadiness.tsx uses exact backend readiness check keys from execution_c
     assert.ok(execSrc.includes(`checks["${key}"]`), `Backend missing check key ${key}`);
     assert.ok(liveSrc.includes(`'${key}'`), `LiveReadiness.tsx missing check key ${key}`);
   }
+  assert.ok(liveSrc.includes("return 'UNKNOWN'"));
+  assert.ok(liveSrc.includes('LIVE AUTHORIZATION UNAVAILABLE'));
 });
 
 test('Specialists.tsx covers all 15 groups G01-G15 from backend catalog.py', () => {
@@ -166,7 +185,14 @@ print(json.dumps(dict(c)))
   }
 });
 
-test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, timeouts, and paper orders', async () => {
+test('PaperTrading.tsx enforces explicit price input, validation, and duplicate-submit lock', () => {
+  const paperSrc = fs.readFileSync(path.join(srcDir, 'pages', 'PaperTrading.tsx'), 'utf8');
+  assert.ok(paperSrc.includes("useState<string>('')"), 'limitPrice must start empty rather than hardcoded');
+  assert.ok(paperSrc.includes('submitLockRef.current'), 'Duplicate submission ref lock must be present');
+  assert.ok(paperSrc.includes('idempotency_key: idempotencyKey'), 'Order request must pass idempotency_key');
+});
+
+test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, network errors, and timeouts', async () => {
   const out = await esbuild.build({
     entryPoints: [path.join(srcDir, 'api', 'client.ts')],
     bundle: true,
@@ -188,12 +214,11 @@ test('api client handles CSRF, HTTP error codes, HTML fallback, invalid JSON, ti
     // 1. Login sets in-memory CSRF token and sends it on subsequent POST
     let capturedHeaders = null;
     let capturedBody = null;
-    globalThis.fetch = async (_url, init) => {
-      return new Response(JSON.stringify({ authenticated: true, auth_method: 'cookie', csrf_token: 'csrf-xyz' }), {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ authenticated: true, auth_method: 'cookie', csrf_token: 'csrf-xyz' }), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
-    };
     const sess = await api.login('test-key');
     assert.equal(sess.authenticated, true);
 
